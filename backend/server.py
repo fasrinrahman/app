@@ -37,6 +37,88 @@ pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 class StatusCheck(BaseModel):
     model_config = ConfigDict(extra="ignore")  # Ignore MongoDB's _id field
 
+
+# -----------------------------
+# Admin auth helpers
+# -----------------------------
+ADMIN_SETTINGS_ID = "admin"
+DEFAULT_ADMIN_PASSWORD = "admin123"
+SESSION_TTL_HOURS = 24
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _hash_password(password: str) -> str:
+    return pwd_context.hash(password)
+
+
+def _verify_password(password: str, password_hash: str) -> bool:
+    try:
+        return pwd_context.verify(password, password_hash)
+    except Exception:
+        return False
+
+
+async def _ensure_admin_settings():
+    existing = await db.settings.find_one({"_id": ADMIN_SETTINGS_ID})
+    if existing and existing.get("admin_password_hash"):
+        return
+
+    await db.settings.update_one(
+        {"_id": ADMIN_SETTINGS_ID},
+        {
+            "$set": {
+                "admin_password_hash": _hash_password(DEFAULT_ADMIN_PASSWORD),
+                "updated_at": utcnow(),
+            }
+        },
+        upsert=True,
+    )
+
+
+async def _create_admin_session() -> AdminLoginResponse:
+    token = str(uuid.uuid4())
+    expires_at = utcnow() + timedelta(hours=SESSION_TTL_HOURS)
+    await db.admin_sessions.insert_one(
+        {
+            "_id": token,
+            "created_at": utcnow(),
+            "expires_at": expires_at,
+        }
+    )
+    return AdminLoginResponse(token=token, expires_at=expires_at)
+
+
+async def _get_bearer_token(authorization: Optional[str] = Header(default=None)) -> str:
+    if not authorization:
+        raise HTTPException(status_code=401, detail="Missing Authorization header")
+
+    parts = authorization.split(" ")
+    if len(parts) != 2 or parts[0].lower() != "bearer" or not parts[1].strip():
+        raise HTTPException(status_code=401, detail="Invalid Authorization header")
+    return parts[1].strip()
+
+
+async def require_admin(token: str = Depends(_get_bearer_token)) -> str:
+    doc = await db.admin_sessions.find_one({"_id": token})
+    if not doc:
+        raise HTTPException(status_code=401, detail="Invalid session")
+
+    exp = doc.get("expires_at")
+    if isinstance(exp, str):
+        try:
+            exp = datetime.fromisoformat(exp)
+        except Exception:
+            exp = None
+
+    if not exp or exp < utcnow():
+        await db.admin_sessions.delete_one({"_id": token})
+        raise HTTPException(status_code=401, detail="Session expired")
+
+    return token
+
     id: str = Field(default_factory=lambda: str(uuid.uuid4()))
     client_name: str
     timestamp: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
