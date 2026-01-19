@@ -86,6 +86,18 @@ async def create_contact_message(payload: ContactMessageCreate):
     phone = payload.phone.strip()
     message = payload.message.strip()
 
+@app.on_event("startup")
+async def startup_tasks():
+    # Ensure admin password exists (default is admin123, can be changed via API)
+    await _ensure_admin_settings()
+
+    # TTL index for session expiry (safe to call multiple times)
+    try:
+        await db.admin_sessions.create_index("expires_at", expireAfterSeconds=0)
+    except Exception as e:
+        logger.warning(f"Could not ensure TTL index for admin_sessions: {e}")
+
+
     if not name or not phone or not message:
         raise HTTPException(status_code=400, detail="name, phone, and message are required")
 
