@@ -150,6 +150,10 @@ async def require_admin(token: str = Depends(_get_bearer_token)) -> str:
         except Exception:
             exp = None
 
+    # If stored as naive datetime, assume UTC
+    if isinstance(exp, datetime) and exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+
     if not exp or exp < utcnow():
         await db.admin_sessions.delete_one({"_id": token})
         raise HTTPException(status_code=401, detail="Session expired")
