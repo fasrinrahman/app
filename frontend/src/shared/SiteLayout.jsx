@@ -313,7 +313,7 @@ function WhatsAppFloatingButton() {
       href={href}
       target="_blank"
       rel="noreferrer"
-      className="group fixed bottom-5 right-5 z-50 flex items-center gap-3 rounded-full border border-white/30 bg-slate-900/70 px-4 py-3 text-sm font-semibold text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-slate-900"
+      className="group fixed bottom-[84px] right-5 z-50 flex items-center gap-3 rounded-full border border-white/30 bg-slate-900/70 px-4 py-3 text-sm font-semibold text-white shadow-lg backdrop-blur-xl transition-colors hover:bg-slate-900 sm:bottom-5"
       aria-label="Chat on WhatsApp"
     >
       <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[color:var(--brand-amber)] text-slate-900 transition-colors group-hover:bg-[color:var(--brand-amber-600)]">
