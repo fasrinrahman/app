@@ -80,12 +80,7 @@ function TopBar() {
 }
 
 function Header() {
-  const location = useLocation();
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    setOpen(false);
-  }, [location.pathname]);
 
   const callHref = `tel:${BUSINESS.phoneDisplay.replace(/\s+/g, "")}`;
 
