@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
+import React, { useMemo, useState } from "react";
+import { Link, NavLink, Outlet } from "react-router-dom";
 import {
   ChevronRight,
   MapPin,
