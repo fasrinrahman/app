@@ -77,6 +77,167 @@ async def _ensure_admin_settings():
         upsert=True,
     )
 
+# -----------------------------
+# Contact endpoints
+# -----------------------------
+@api_router.post("/contact/messages", response_model=ContactMessage)
+async def create_contact_message(payload: ContactMessageCreate):
+    name = payload.name.strip()
+    phone = payload.phone.strip()
+    message = payload.message.strip()
+
+    if not name or not phone or not message:
+        raise HTTPException(status_code=400, detail="name, phone, and message are required")
+
+    now = utcnow()
+    msg = ContactMessage(
+        id=str(uuid.uuid4()),
+        name=name,
+        phone=phone,
+        message=message,
+        status="new",
+        created_at=now,
+        updated_at=now,
+    )
+
+    doc = msg.model_dump()
+    await db.contact_messages.insert_one(doc)
+    return msg
+
+
+# -----------------------------
+# Admin endpoints
+# -----------------------------
+@api_router.post("/admin/login", response_model=AdminLoginResponse)
+async def admin_login(payload: AdminLoginRequest):
+    await _ensure_admin_settings()
+
+    settings = await db.settings.find_one({"_id": ADMIN_SETTINGS_ID})
+    if not settings or not settings.get("admin_password_hash"):
+        raise HTTPException(status_code=500, detail="Admin settings not initialized")
+
+    if not _verify_password(payload.password, settings["admin_password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid password")
+
+    return await _create_admin_session()
+
+
+@api_router.post("/admin/logout")
+async def admin_logout(token: str = Depends(require_admin)):
+    await db.admin_sessions.delete_one({"_id": token})
+    return {"ok": True}
+
+
+@api_router.post("/admin/change-password")
+async def admin_change_password(
+    payload: AdminChangePasswordRequest, token: str = Depends(require_admin)
+):
+    await _ensure_admin_settings()
+    settings = await db.settings.find_one({"_id": ADMIN_SETTINGS_ID})
+    if not settings or not settings.get("admin_password_hash"):
+        raise HTTPException(status_code=500, detail="Admin settings not initialized")
+
+    if not _verify_password(payload.current_password, settings["admin_password_hash"]):
+        raise HTTPException(status_code=401, detail="Invalid current password")
+
+    new_pw = payload.new_password.strip()
+    if len(new_pw) < 6:
+        raise HTTPException(status_code=400, detail="New password must be at least 6 characters")
+
+    await db.settings.update_one(
+        {"_id": ADMIN_SETTINGS_ID},
+        {"$set": {"admin_password_hash": _hash_password(new_pw), "updated_at": utcnow()}},
+        upsert=True,
+    )
+
+    # Invalidate all sessions after password change
+    await db.admin_sessions.delete_many({})
+    return {"ok": True}
+
+
+@api_router.get("/admin/messages", response_model=List[ContactMessage])
+async def admin_list_messages(
+    status: Optional[str] = None,
+    q: Optional[str] = None,
+    limit: int = 100,
+    skip: int = 0,
+    token: str = Depends(require_admin),
+):
+    _ = token
+    limit = max(1, min(int(limit), 500))
+    skip = max(0, int(skip))
+
+    query: dict = {}
+    if status in {"new", "contacted", "resolved"}:
+        query["status"] = status
+
+    if q:
+        qs = q.strip()
+        if qs:
+            query["$or"] = [
+                {"name": {"$regex": qs, "$options": "i"}},
+                {"phone": {"$regex": qs, "$options": "i"}},
+                {"message": {"$regex": qs, "$options": "i"}},
+            ]
+
+    docs = (
+        await db.contact_messages.find(query, {"_id": 0})
+        .sort("created_at", -1)
+        .skip(skip)
+        .limit(limit)
+        .to_list(length=limit)
+    )
+
+    # Convert string dates to datetime if needed
+    for d in docs:
+        for k in ("created_at", "updated_at"):
+            if isinstance(d.get(k), str):
+                try:
+                    d[k] = datetime.fromisoformat(d[k])
+                except Exception:
+                    d[k] = utcnow()
+
+    return [ContactMessage(**d) for d in docs]
+
+
+@api_router.patch("/admin/messages/{message_id}", response_model=ContactMessage)
+async def admin_update_message(
+    message_id: str,
+    payload: AdminMessageUpdate,
+    token: str = Depends(require_admin),
+):
+    _ = token
+    now = utcnow()
+    result = await db.contact_messages.update_one(
+        {"id": message_id},
+        {"$set": {"status": payload.status, "updated_at": now}},
+    )
+    if result.matched_count == 0:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    doc = await db.contact_messages.find_one({"id": message_id}, {"_id": 0})
+    if not doc:
+        raise HTTPException(status_code=404, detail="Message not found")
+
+    for k in ("created_at", "updated_at"):
+        if isinstance(doc.get(k), str):
+            try:
+                doc[k] = datetime.fromisoformat(doc[k])
+            except Exception:
+                doc[k] = utcnow()
+
+    return ContactMessage(**doc)
+
+
+@api_router.delete("/admin/messages/{message_id}")
+async def admin_delete_message(message_id: str, token: str = Depends(require_admin)):
+    _ = token
+    result = await db.contact_messages.delete_one({"id": message_id})
+    if result.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return {"ok": True}
+
+
 
 async def _create_admin_session() -> AdminLoginResponse:
     token = str(uuid.uuid4())
