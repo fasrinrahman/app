@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { MapPin, MessageCircle, Phone, Send } from "lucide-react";
 
 import { BUSINESS } from "@/mock";
@@ -42,12 +42,10 @@ export default function Contact() {
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState("");
-  const [recent, setRecent] = useState([]);
-
-  useEffect(() => {
+  const [recent, setRecent] = useState(() => {
     const stored = safeParse(localStorage.getItem(storageKey));
-    if (Array.isArray(stored)) setRecent(stored);
-  }, []);
+    return Array.isArray(stored) ? stored : [];
+  });
 
   const onSubmit = (e) => {
     e.preventDefault();
