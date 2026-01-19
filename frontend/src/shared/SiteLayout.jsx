@@ -86,10 +86,18 @@ function Header() {
 
   const nav = (
     <>
-      <NavItem to="/">Home</NavItem>
-      <NavItem to="/services">Services</NavItem>
-      <NavItem to="/about">About Us</NavItem>
-      <NavItem to="/contact">Contact Us</NavItem>
+      <NavItem to="/" onClick={() => setOpen(false)}>
+        Home
+      </NavItem>
+      <NavItem to="/services" onClick={() => setOpen(false)}>
+        Services
+      </NavItem>
+      <NavItem to="/about" onClick={() => setOpen(false)}>
+        About Us
+      </NavItem>
+      <NavItem to="/contact" onClick={() => setOpen(false)}>
+        Contact Us
+      </NavItem>
     </>
   );
 
